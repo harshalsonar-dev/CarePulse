@@ -109,6 +109,12 @@ namespace CarePulse.Controllers
                 return View(model);
             }
 
+            if (model.DateOfBirth.HasValue && model.DateOfBirth.Value.Date > DateTime.Today)
+            {
+                ModelState.AddModelError("DateOfBirth", "Date of birth cannot be in the future.");
+                return View(model);
+            }
+
             var existingUser = await _userManager.FindByEmailAsync(model.Email);
             if (existingUser != null)
             {
@@ -200,6 +206,7 @@ namespace CarePulse.Controllers
                 var patient = await _context.PatientProfiles
                     .Include(p => p.User)
                     .FirstOrDefaultAsync(p => p.UserId == user.Id);
+                if (patient == null) return NotFound("Patient profile not found.");
                 return View("PatientProfileView", patient);
             }
             else if (roles.Contains("Doctor"))
@@ -208,6 +215,7 @@ namespace CarePulse.Controllers
                     .Include(d => d.User)
                     .Include(d => d.Department)
                     .FirstOrDefaultAsync(d => d.UserId == user.Id);
+                if (doctor == null) return NotFound("Doctor profile not found.");
                 return View("DoctorProfileView", doctor);
             }
 

@@ -102,7 +102,7 @@ namespace CarePulse.Controllers
             if (!string.IsNullOrWhiteSpace(search))
             {
                 query = query.Where(p => (p.User != null && p.User.FullName.Contains(search)) ||
-                                         (p.User != null && p.User.Email!.Contains(search)) ||
+                                         (p.User != null && p.User.Email != null && p.User.Email.Contains(search)) ||
                                          p.BloodGroup.Contains(search));
             }
 
@@ -122,14 +122,38 @@ namespace CarePulse.Controllers
             if (patient == null) return NotFound();
 
             // RBAC Check: Only the patient or medical staff can upload
-            if (User.IsInRole("Patient") && patient.UserId != user.Id)
+            if (User.IsInRole("Patient") && !User.IsInRole("Doctor") && !User.IsInRole("Admin") && patient.UserId != user.Id)
             {
                 return Forbid();
+            }
+
+            if (!ModelState.IsValid)
+            {
+                TempData["ErrorMessage"] = "Please provide a valid document title, record type, and file.";
+                return RedirectToAction(User.IsInRole("Patient") ? nameof(MyRecord) : nameof(Patient), new { id = model.PatientId });
             }
 
             if (model.File == null || model.File.Length == 0)
             {
                 TempData["ErrorMessage"] = "Please select a valid file to upload.";
+                return RedirectToAction(User.IsInRole("Patient") ? nameof(MyRecord) : nameof(Patient), new { id = model.PatientId });
+            }
+
+            const long maxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
+            if (model.File.Length > maxFileSizeBytes)
+            {
+                TempData["ErrorMessage"] = "File size exceeds the 10 MB limit.";
+                return RedirectToAction(User.IsInRole("Patient") ? nameof(MyRecord) : nameof(Patient), new { id = model.PatientId });
+            }
+
+            var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".txt", ".csv", ".dcm"
+            };
+            var extension = Path.GetExtension(model.File.FileName);
+            if (string.IsNullOrWhiteSpace(extension) || !allowedExtensions.Contains(extension))
+            {
+                TempData["ErrorMessage"] = "Unsupported file type. Allowed formats: PDF, PNG, JPG, GIF, WEBP, SVG, TXT, CSV, DCM.";
                 return RedirectToAction(User.IsInRole("Patient") ? nameof(MyRecord) : nameof(Patient), new { id = model.PatientId });
             }
 
@@ -149,14 +173,14 @@ namespace CarePulse.Controllers
             var attachment = new MedicalRecordAttachment
             {
                 PatientId = model.PatientId,
-                Title = model.Title,
+                Title = model.Title.Trim(),
                 RecordType = model.RecordType,
                 FileUrl = uploadResult.FileUrl,
                 BlobName = uploadResult.BlobName,
                 ContentType = uploadResult.ContentType,
                 FileSizeBytes = uploadResult.FileSize,
                 UploadedAt = DateTime.UtcNow,
-                DoctorNotes = model.DoctorNotes
+                DoctorNotes = model.DoctorNotes?.Trim()
             };
 
             await _context.MedicalRecordAttachments.AddAsync(attachment);
@@ -166,6 +190,39 @@ namespace CarePulse.Controllers
             TempData["SuccessMessage"] = "Medical document uploaded and attached to health record successfully.";
 
             return RedirectToAction(User.IsInRole("Patient") ? nameof(MyRecord) : nameof(Patient), new { id = model.PatientId });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteAttachment(int id)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return Challenge();
+
+            var attachment = await _context.MedicalRecordAttachments
+                .Include(a => a.Patient)
+                .FirstOrDefaultAsync(a => a.Id == id);
+
+            if (attachment == null) return NotFound();
+
+            if (User.IsInRole("Patient") && !User.IsInRole("Doctor") && !User.IsInRole("Admin") && attachment.Patient?.UserId != user.Id)
+            {
+                return Forbid();
+            }
+
+            var patientId = attachment.PatientId;
+            if (!string.IsNullOrWhiteSpace(attachment.BlobName))
+            {
+                await _blobService.DeleteDocumentAsync(attachment.BlobName);
+            }
+
+            _context.MedicalRecordAttachments.Remove(attachment);
+            await _context.SaveChangesAsync();
+
+            _logger.LogInformation("Medical attachment {AttachmentId} deleted for patient ID {PatientId}", id, patientId);
+            TempData["SuccessMessage"] = "Medical document removed from health record.";
+
+            return RedirectToAction(User.IsInRole("Patient") ? nameof(MyRecord) : nameof(Patient), new { id = patientId });
         }
     }
 }

@@ -100,6 +100,7 @@ namespace CarePulse.Models.ViewModels
         public DoctorProfile? SelectedDoctor { get; set; }
         public List<Department>? Departments { get; set; }
         public List<DoctorProfile>? Doctors { get; set; }
+        public List<PatientProfile>? Patients { get; set; }
     }
 
     public class AppointmentDetailsViewModel

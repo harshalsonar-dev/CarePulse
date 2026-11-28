@@ -102,9 +102,14 @@ namespace CarePulse.Services
                                 pc.Item().Text(patient?.User?.FullName ?? "Patient Name")
                                     .Bold().FontSize(11).FontColor(Colors.Blue.Darken3);
                                 
-                                var ageStr = patient?.User?.DateOfBirth != null 
-                                    ? $"{DateTime.Today.Year - patient.User.DateOfBirth.Value.Year} yrs" 
-                                    : "Age N/A";
+                                string ageStr = "Age N/A";
+                                if (patient?.User?.DateOfBirth != null)
+                                {
+                                    var dob = patient.User.DateOfBirth.Value;
+                                    var age = DateTime.Today.Year - dob.Year;
+                                    if (dob.Date > DateTime.Today.AddYears(-age)) age--;
+                                    ageStr = $"{Math.Max(0, age)} yrs";
+                                }
                                 var genderStr = patient?.User?.Gender?.ToString() ?? "N/A";
                                 pc.Item().Text($"Gender: {genderStr} | Age: {ageStr} | Blood: {patient?.BloodGroup ?? "N/A"}")
                                     .FontSize(9);
@@ -210,7 +215,10 @@ namespace CarePulse.Services
                                     table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(item.Dosage).FontSize(8.5f);
                                     table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(item.Frequency).FontSize(8.5f);
                                     table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(item.Duration).FontSize(8.5f);
-                                    table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{item.Route} - {item.SpecialInstructions}").FontSize(8);
+                                    var routeAndInstructions = string.IsNullOrWhiteSpace(item.SpecialInstructions)
+                                        ? item.Route
+                                        : $"{item.Route} - {item.SpecialInstructions}";
+                                    table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(routeAndInstructions).FontSize(8);
 
                                     itemIndex++;
                                 }
@@ -220,11 +228,15 @@ namespace CarePulse.Services
                         // Doctor Advice & Follow-up
                         content.Item().PaddingTop(10).Column(adv =>
                         {
-                            if (!string.IsNullOrEmpty(consultation.DoctorAdvice) || !string.IsNullOrEmpty(prescription?.GeneralInstructions))
+                            var adviceText = !string.IsNullOrWhiteSpace(consultation.DoctorAdvice)
+                                ? consultation.DoctorAdvice
+                                : prescription?.GeneralInstructions;
+
+                            if (!string.IsNullOrWhiteSpace(adviceText))
                             {
                                 adv.Item().Text("Special Clinical Advice / Diet / Lifestyle Instructions:")
                                     .Bold().FontSize(9).FontColor(Colors.Grey.Darken2);
-                                adv.Item().Text(consultation.DoctorAdvice ?? prescription?.GeneralInstructions ?? "Adequate rest and fluid intake.")
+                                adv.Item().Text(adviceText)
                                     .FontSize(9);
                             }
 

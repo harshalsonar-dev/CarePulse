@@ -65,15 +65,32 @@
                             <strong>Slot Duration:</strong> @Model.SlotDurationMinutes Minutes per Patient
                         </div>
                         <div class="col-md-6">
-                            <strong>Status:</strong> <span class="badge bg-success-subtle text-success">Accepting Appointments</span>
+                            <strong>Status:</strong>
+                            @if (Model.IsAvailable)
+                            {
+                                <span class="badge bg-success-subtle text-success">Accepting Appointments</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger-subtle text-danger">Currently Unavailable</span>
+                            }
                         </div>
                     </div>
                 </div>
 
                 <div class="d-flex gap-2 pt-3 border-top">
-                    <a asp-controller="Appointments" asp-action="Book" asp-route-doctorId="@Model.Id" class="btn btn-cp-primary btn-lg fw-bold flex-grow-1">
-                        <i class="bi bi-calendar-check me-1"></i> Book Appointment with Dr. @(Model.User?.FullName)
-                    </a>
+                    @if (Model.IsAvailable)
+                    {
+                        <a asp-controller="Appointments" asp-action="Book" asp-route-doctorId="@Model.Id" class="btn btn-cp-primary btn-lg fw-bold flex-grow-1">
+                            <i class="bi bi-calendar-check me-1"></i> Book Appointment with Dr. @(Model.User?.FullName)
+                        </a>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-secondary btn-lg fw-bold flex-grow-1" disabled>
+                            <i class="bi bi-calendar-x me-1"></i> Physician Currently Unavailable
+                        </button>
+                    }
                     <a asp-action="Index" class="btn btn-outline-secondary btn-lg">
                         &larr; Back
                     </a>

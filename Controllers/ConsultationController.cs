@@ -45,10 +45,24 @@ namespace CarePulse.Controllers
 
             if (appointment == null) return NotFound();
 
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return Challenge();
+
+            if (User.IsInRole("Doctor") && appointment.Doctor?.UserId != user.Id && !User.IsInRole("Admin"))
+            {
+                return Forbid();
+            }
+
             // If consultation already exists, redirect to it
             if (appointment.Consultation != null)
             {
                 return RedirectToAction(nameof(Details), new { id = appointment.Consultation.Id });
+            }
+
+            if (appointment.Status == AppointmentStatus.Cancelled || appointment.Status == AppointmentStatus.NoShow)
+            {
+                TempData["ErrorMessage"] = $"Cannot start consultation for an appointment with status '{appointment.Status}'.";
+                return RedirectToAction("Details", "Appointments", new { id = appointment.Id });
             }
 
             var model = new CreateConsultationViewModel
@@ -62,7 +76,7 @@ namespace CarePulse.Controllers
                 SpO2Percentage = 99,
                 Medicines = new List<PrescriptionItemInputModel>
                 {
-                    new() { MedicineName = "", Dosage = "500 mg", Frequency = "1-0-1 (After Food)", Duration = "5 Days", Route = "Oral" }
+                    new() { MedicineName = "", Dosage = "500 mg", Frequency = "1-0-1 (Twice Daily After Food)", Duration = "5 Days", Route = "Oral" }
                 }
             };
 
@@ -75,15 +89,43 @@ namespace CarePulse.Controllers
         public async Task<IActionResult> Create(CreateConsultationViewModel model)
         {
             var appointment = await _context.Appointments
-                .Include(a => a.Doctor)
+                .Include(a => a.Doctor).ThenInclude(d => d!.User)
                 .Include(a => a.Patient).ThenInclude(p => p!.User)
+                .Include(a => a.Consultation)
                 .FirstOrDefaultAsync(a => a.Id == model.AppointmentId);
 
             if (appointment == null) return NotFound();
 
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return Challenge();
+
+            if (User.IsInRole("Doctor") && appointment.Doctor?.UserId != user.Id && !User.IsInRole("Admin"))
+            {
+                return Forbid();
+            }
+
+            if (appointment.Consultation != null)
+            {
+                TempData["ErrorMessage"] = "A consultation has already been recorded for this appointment.";
+                return RedirectToAction(nameof(Details), new { id = appointment.Consultation.Id });
+            }
+
+            if (appointment.Status == AppointmentStatus.Cancelled || appointment.Status == AppointmentStatus.NoShow)
+            {
+                TempData["ErrorMessage"] = $"Cannot record consultation for an appointment with status '{appointment.Status}'.";
+                return RedirectToAction("Details", "Appointments", new { id = appointment.Id });
+            }
+
             if (!ModelState.IsValid)
             {
                 model.Appointment = appointment;
+                if (model.Medicines == null || !model.Medicines.Any())
+                {
+                    model.Medicines = new List<PrescriptionItemInputModel>
+                    {
+                        new() { MedicineName = "", Dosage = "500 mg", Frequency = "1-0-1 (Twice Daily After Food)", Duration = "5 Days", Route = "Oral" }
+                    };
+                }
                 return View(model);
             }
 
@@ -113,8 +155,18 @@ namespace CarePulse.Controllers
             await _context.Consultations.AddAsync(consultation);
             await _context.SaveChangesAsync();
 
-            // 2. Create Digital Prescription
-            var rxNumber = $"RX-{DateTime.UtcNow:yyyy}-{(await _context.Prescriptions.CountAsync() + 1):D4}";
+            // 2. Create Digital Prescription with collision-safe Rx number
+            var yearPrefix = $"RX-{DateTime.UtcNow:yyyy}-";
+            var existingRxNumbers = await _context.Prescriptions
+                .Where(p => p.PrescriptionNumber.StartsWith(yearPrefix))
+                .Select(p => p.PrescriptionNumber)
+                .ToListAsync();
+            int nextRxSeq = existingRxNumbers
+                .Select(n => int.TryParse(n.Substring(yearPrefix.Length), out var num) ? num : 0)
+                .DefaultIfEmpty(0)
+                .Max() + 1;
+            var rxNumber = $"{yearPrefix}{nextRxSeq:D5}";
+
             var prescription = new Prescription
             {
                 ConsultationId = consultation.Id,

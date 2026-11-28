@@ -38,7 +38,8 @@
                         </div>
                         <div class="col-md-3">
                             <label asp-for="DateOfBirth" class="form-label fw-semibold small">Date of Birth</label>
-                            <input asp-for="DateOfBirth" class="form-control" type="date" />
+                            <input asp-for="DateOfBirth" class="form-control" type="date" max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                            <span asp-validation-for="DateOfBirth" class="text-danger small"></span>
                         </div>
                         <div class="col-md-3">
                             <label asp-for="Gender" class="form-label fw-semibold small">Gender</label>
@@ -111,3 +112,7 @@
         </div>
     </div>
 </div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

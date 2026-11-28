@@ -23,21 +23,32 @@ namespace CarePulse.Services.Background
         {
             _logger.LogInformation("CarePulse Appointment Notification Background Service is starting.");
 
-            // Initial brief delay to allow database creation & seeding to complete
-            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
-
-            while (!stoppingToken.IsCancellationRequested)
+            try
             {
-                try
-                {
-                    await ProcessUpcomingAppointmentRemindersAsync(stoppingToken);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Error occurred while executing Appointment Notification Background Service.");
-                }
+                // Initial brief delay to allow database creation & seeding to complete
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
 
-                await Task.Delay(_checkInterval, stoppingToken);
+                while (!stoppingToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        await ProcessUpcomingAppointmentRemindersAsync(stoppingToken);
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error occurred while executing Appointment Notification Background Service.");
+                    }
+
+                    await Task.Delay(_checkInterval, stoppingToken);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // Graceful shutdown
             }
 
             _logger.LogInformation("CarePulse Appointment Notification Background Service is stopping.");
@@ -49,9 +60,8 @@ namespace CarePulse.Services.Background
             var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
 
-            var now = DateTime.UtcNow;
             var windowStart = DateTime.Today;
-            var windowEnd = DateTime.Today.AddDays(2); // Next 48 hours window
+            var windowEnd = DateTime.Today.AddDays(3); // Today + next 48 hours window
 
             // Find confirmed appointments coming up soon
             var upcomingAppointments = await context.Appointments
@@ -59,7 +69,7 @@ namespace CarePulse.Services.Background
                 .Include(a => a.Doctor).ThenInclude(d => d!.User)
                 .Where(a => a.Status == AppointmentStatus.Confirmed 
                             && a.AppointmentDate >= windowStart 
-                            && a.AppointmentDate <= windowEnd)
+                            && a.AppointmentDate < windowEnd)
                 .ToListAsync(cancellationToken);
 
             foreach (var appt in upcomingAppointments)

@@ -1,9 +1,11 @@
+using System.Security.Claims;
 using CarePulse.Controllers.Api;
 using CarePulse.Data;
 using CarePulse.Models.Entities;
 using CarePulse.Models.Enums;
 using CarePulse.Services;
 using CarePulse.Services.Interfaces;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -379,6 +381,129 @@ namespace CarePulse.Tests
 
             var actionResult = await controller.GetPatientHealthRecord(999);
             Assert.IsType<NotFoundObjectResult>(actionResult);
+        }
+
+        private ControllerContext CreateUserContext(string userId, string role)
+        {
+            var identity = new ClaimsIdentity(new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, userId),
+                new Claim(ClaimTypes.Role, role)
+            }, "TestAuth");
+            return new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) }
+            };
+        }
+
+        [Fact]
+        public async Task EhrApi_GetPatientHealthRecord_ForeignPatient_ReturnsForbid()
+        {
+            using var context = CreateInMemoryDbContext();
+            var (_, patient1) = await SeedDataAsync(context);
+
+            var controller = new EhrApiController(context)
+            {
+                ControllerContext = CreateUserContext("other-patient-user", "Patient")
+            };
+
+            var result = await controller.GetPatientHealthRecord(patient1.Id);
+            Assert.IsType<ForbidResult>(result);
+        }
+
+        [Fact]
+        public async Task EhrApi_GetPatientHealthRecord_OwnPatient_ReturnsOk()
+        {
+            using var context = CreateInMemoryDbContext();
+            var (_, patient1) = await SeedDataAsync(context);
+
+            var controller = new EhrApiController(context)
+            {
+                ControllerContext = CreateUserContext(patient1.UserId, "Patient")
+            };
+
+            var result = await controller.GetPatientHealthRecord(patient1.Id);
+            Assert.IsType<OkObjectResult>(result);
+        }
+
+        [Fact]
+        public async Task AppointmentsApi_GetAppointment_ForeignPatient_ReturnsForbid()
+        {
+            using var context = CreateInMemoryDbContext();
+            var (doctor, patient) = await SeedDataAsync(context);
+
+            context.Appointments.Add(new Appointment
+            {
+                Id = 1,
+                AppointmentNumber = "CP-RBAC-1",
+                DoctorId = doctor.Id,
+                PatientId = patient.Id,
+                AppointmentDate = DateTime.Today.AddDays(1),
+                ChiefComplaint = "Checkup"
+            });
+            await context.SaveChangesAsync();
+
+            var schedService = new SchedulingService(context, NullLogger<SchedulingService>.Instance);
+            var mockNotif = new Mock<INotificationService>();
+            var controller = new AppointmentsApiController(context, schedService, mockNotif.Object)
+            {
+                ControllerContext = CreateUserContext("other-patient", "Patient")
+            };
+
+            var result = await controller.GetAppointment(1);
+            Assert.IsType<ForbidResult>(result);
+        }
+
+        [Fact]
+        public async Task AppointmentsApi_CancelAppointment_ForeignPatient_ReturnsForbid()
+        {
+            using var context = CreateInMemoryDbContext();
+            var (doctor, patient) = await SeedDataAsync(context);
+
+            context.Appointments.Add(new Appointment
+            {
+                Id = 1,
+                AppointmentNumber = "CP-RBAC-2",
+                DoctorId = doctor.Id,
+                PatientId = patient.Id,
+                Status = AppointmentStatus.Confirmed,
+                ChiefComplaint = "Checkup"
+            });
+            await context.SaveChangesAsync();
+
+            var schedService = new SchedulingService(context, NullLogger<SchedulingService>.Instance);
+            var mockNotif = new Mock<INotificationService>();
+            var controller = new AppointmentsApiController(context, schedService, mockNotif.Object)
+            {
+                ControllerContext = CreateUserContext("other-patient", "Patient")
+            };
+
+            var result = await controller.CancelAppointment(1, "Unauthorized cancel");
+            Assert.IsType<ForbidResult>(result);
+        }
+
+        [Fact]
+        public async Task AppointmentsApi_BookAppointment_EmptyChiefComplaint_ReturnsBadRequest()
+        {
+            using var context = CreateInMemoryDbContext();
+            var (doctor, patient) = await SeedDataAsync(context);
+
+            var schedService = new SchedulingService(context, NullLogger<SchedulingService>.Instance);
+            var mockNotif = new Mock<INotificationService>();
+            var controller = new AppointmentsApiController(context, schedService, mockNotif.Object);
+
+            var request = new BookAppointmentApiRequest
+            {
+                DoctorId = doctor.Id,
+                PatientId = patient.Id,
+                AppointmentDate = DateTime.Today.AddDays(2),
+                StartTime = "10:00",
+                EndTime = "10:30",
+                ChiefComplaint = "   "
+            };
+
+            var result = await controller.BookAppointment(request);
+            Assert.IsType<BadRequestObjectResult>(result);
         }
     }
 }

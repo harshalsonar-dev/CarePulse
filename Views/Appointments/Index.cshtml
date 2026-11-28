@@ -27,25 +27,34 @@
     <div class="card cp-card border-0 mb-4 p-3">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
             <div class="btn-group btn-group-sm" role="group">
-                <a asp-action="Index" class="btn @(string.IsNullOrEmpty(statusFilter) ? "btn-primary" : "btn-outline-secondary")">
-                    All (@Model.Count)
+                <a asp-action="Index" asp-route-dateFilter="@(string.IsNullOrEmpty(dateFilter) ? null : dateFilter)" class="btn @(string.IsNullOrEmpty(statusFilter) ? "btn-primary" : "btn-outline-secondary")">
+                    All Statuses @(string.IsNullOrEmpty(statusFilter) ? $"({Model.Count})" : "")
                 </a>
-                <a asp-action="Index" asp-route-statusFilter="Confirmed" class="btn @(statusFilter == "Confirmed" ? "btn-primary" : "btn-outline-secondary")">
+                <a asp-action="Index" asp-route-statusFilter="Confirmed" asp-route-dateFilter="@(string.IsNullOrEmpty(dateFilter) ? null : dateFilter)" class="btn @(statusFilter == "Confirmed" ? "btn-primary" : "btn-outline-secondary")">
                     Confirmed
                 </a>
-                <a asp-action="Index" asp-route-statusFilter="Completed" class="btn @(statusFilter == "Completed" ? "btn-primary" : "btn-outline-secondary")">
+                <a asp-action="Index" asp-route-statusFilter="InConsultation" asp-route-dateFilter="@(string.IsNullOrEmpty(dateFilter) ? null : dateFilter)" class="btn @(statusFilter == "InConsultation" ? "btn-primary" : "btn-outline-secondary")">
+                    In Consultation
+                </a>
+                <a asp-action="Index" asp-route-statusFilter="Completed" asp-route-dateFilter="@(string.IsNullOrEmpty(dateFilter) ? null : dateFilter)" class="btn @(statusFilter == "Completed" ? "btn-primary" : "btn-outline-secondary")">
                     Completed
                 </a>
-                <a asp-action="Index" asp-route-statusFilter="Cancelled" class="btn @(statusFilter == "Cancelled" ? "btn-primary" : "btn-outline-secondary")">
+                <a asp-action="Index" asp-route-statusFilter="Cancelled" asp-route-dateFilter="@(string.IsNullOrEmpty(dateFilter) ? null : dateFilter)" class="btn @(statusFilter == "Cancelled" ? "btn-primary" : "btn-outline-secondary")">
                     Cancelled
+                </a>
+                <a asp-action="Index" asp-route-statusFilter="NoShow" asp-route-dateFilter="@(string.IsNullOrEmpty(dateFilter) ? null : dateFilter)" class="btn @(statusFilter == "NoShow" ? "btn-primary" : "btn-outline-secondary")">
+                    No-Show
                 </a>
             </div>
 
             <div class="btn-group btn-group-sm" role="group">
-                <a asp-action="Index" asp-route-dateFilter="today" class="btn @(dateFilter == "today" ? "btn-dark" : "btn-outline-dark")">
+                <a asp-action="Index" asp-route-statusFilter="@(string.IsNullOrEmpty(statusFilter) ? null : statusFilter)" class="btn @(string.IsNullOrEmpty(dateFilter) ? "btn-dark" : "btn-outline-dark")">
+                    All Dates
+                </a>
+                <a asp-action="Index" asp-route-statusFilter="@(string.IsNullOrEmpty(statusFilter) ? null : statusFilter)" asp-route-dateFilter="today" class="btn @(dateFilter == "today" ? "btn-dark" : "btn-outline-dark")">
                     <i class="bi bi-clock me-1"></i> Today's Schedule
                 </a>
-                <a asp-action="Index" asp-route-dateFilter="upcoming" class="btn @(dateFilter == "upcoming" ? "btn-dark" : "btn-outline-dark")">
+                <a asp-action="Index" asp-route-statusFilter="@(string.IsNullOrEmpty(statusFilter) ? null : statusFilter)" asp-route-dateFilter="upcoming" class="btn @(dateFilter == "upcoming" ? "btn-dark" : "btn-outline-dark")">
                     <i class="bi bi-calendar3 me-1"></i> Upcoming Only
                 </a>
             </div>
@@ -129,7 +138,10 @@
                                             <i class="bi bi-eye"></i>
                                         </a>
 
-                                        @if ((User.IsInRole("Doctor") || User.IsInRole("Admin")) && appt.Status == AppointmentStatus.Confirmed)
+                                        @if ((User.IsInRole("Doctor") || User.IsInRole("Admin")) &&
+                                             (appt.Status == AppointmentStatus.Confirmed ||
+                                              appt.Status == AppointmentStatus.Pending ||
+                                              appt.Status == AppointmentStatus.InConsultation))
                                         {
                                             <a asp-controller="Consultation" asp-action="Create" asp-route-appointmentId="@appt.Id" class="btn btn-success" title="Conduct Consultation & Write Rx">
                                                 <i class="bi bi-pencil-square me-1"></i> Consult

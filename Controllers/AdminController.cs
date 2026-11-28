@@ -22,7 +22,9 @@ namespace CarePulse.Controllers
             var totalDoctors = await _context.DoctorProfiles.CountAsync();
             var totalPatients = await _context.PatientProfiles.CountAsync();
             var totalAppointments = await _context.Appointments.CountAsync();
-            var todayAppointmentsCount = await _context.Appointments.CountAsync(a => a.AppointmentDate.Date == DateTime.Today);
+            var today = DateTime.Today;
+            var tomorrow = today.AddDays(1);
+            var todayAppointmentsCount = await _context.Appointments.CountAsync(a => a.AppointmentDate >= today && a.AppointmentDate < tomorrow);
             var completedCount = await _context.Appointments.CountAsync(a => a.Status == Models.Enums.AppointmentStatus.Completed);
 
             var recentAppointments = await _context.Appointments

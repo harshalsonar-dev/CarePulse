@@ -1,6 +1,19 @@
 @using Microsoft.AspNetCore.Identity
+@using CarePulse.Services.Interfaces
 @inject SignInManager<ApplicationUser> SignInManager
 @inject UserManager<ApplicationUser> UserManager
+@inject INotificationService NotificationService
+@{
+    int unreadNotificationCount = 0;
+    if (SignInManager.IsSignedIn(User))
+    {
+        var currentUserId = UserManager.GetUserId(User);
+        if (!string.IsNullOrEmpty(currentUserId))
+        {
+            unreadNotificationCount = await NotificationService.GetUnreadCountAsync(currentUserId);
+        }
+    }
+}
 
 <!DOCTYPE html>
 <html lang="en">
@@ -89,9 +102,13 @@
                             <li class="nav-item me-3">
                                 <a class="nav-link position-relative text-secondary" asp-controller="Notifications" asp-action="Index" title="Notifications">
                                     <i class="bi bi-bell fs-5"></i>
-                                    <span class="position-absolute top-1 start-100 translate-middle p-1 bg-danger border border-light rounded-circle">
-                                        <span class="visually-hidden">New alerts</span>
-                                    </span>
+                                    @if (unreadNotificationCount > 0)
+                                    {
+                                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size: 0.65rem;">
+                                            @(unreadNotificationCount > 99 ? "99+" : unreadNotificationCount.ToString())
+                                            <span class="visually-hidden">unread notifications</span>
+                                        </span>
+                                    }
                                 </a>
                             </li>
 

@@ -66,13 +66,18 @@ namespace CarePulse.Controllers
                 query = query.Where(a => a.Status == status);
             }
 
+            var today = DateTime.Today;
+            var tomorrow = today.AddDays(1);
             if (dateFilter == "today")
             {
-                query = query.Where(a => a.AppointmentDate.Date == DateTime.Today);
+                query = query.Where(a => a.AppointmentDate >= today && a.AppointmentDate < tomorrow);
             }
             else if (dateFilter == "upcoming")
             {
-                query = query.Where(a => a.AppointmentDate.Date >= DateTime.Today && a.Status == AppointmentStatus.Confirmed);
+                query = query.Where(a => a.AppointmentDate >= today &&
+                                         (a.Status == AppointmentStatus.Confirmed ||
+                                          a.Status == AppointmentStatus.Pending ||
+                                          a.Status == AppointmentStatus.InConsultation));
             }
 
             var appointments = await query
@@ -97,6 +102,12 @@ namespace CarePulse.Controllers
                     .Include(d => d.Department)
                     .Where(d => d.IsAvailable)
                     .ToListAsync(),
+                Patients = !User.IsInRole("Patient")
+                    ? await _context.PatientProfiles
+                        .Include(p => p.User)
+                        .OrderBy(p => p.User != null ? p.User.FullName : "")
+                        .ToListAsync()
+                    : null,
                 AppointmentDate = !string.IsNullOrEmpty(date) && DateTime.TryParse(date, out var parsedDate) 
                     ? parsedDate 
                     : DateTime.Today.AddDays(1)
@@ -122,7 +133,7 @@ namespace CarePulse.Controllers
             if (user == null) return Challenge();
 
             // Resolve Patient
-            int patientId;
+            int patientId = 0;
             if (User.IsInRole("Patient"))
             {
                 var patientProfile = await _context.PatientProfiles.FirstOrDefaultAsync(p => p.UserId == user.Id);
@@ -134,35 +145,34 @@ namespace CarePulse.Controllers
                 }
                 patientId = patientProfile.Id;
             }
-            else if (model.PatientId.HasValue)
+            else if (model.PatientId.HasValue && model.PatientId.Value > 0)
             {
-                patientId = model.PatientId.Value;
+                var patientExists = await _context.PatientProfiles.AnyAsync(p => p.Id == model.PatientId.Value);
+                if (!patientExists)
+                {
+                    ModelState.AddModelError("PatientId", "Selected patient profile does not exist.");
+                }
+                else
+                {
+                    patientId = model.PatientId.Value;
+                }
             }
             else
             {
-                // Default fallback if admin books for first patient
-                var firstPatient = await _context.PatientProfiles.FirstOrDefaultAsync();
-                if (firstPatient == null)
-                {
-                    ModelState.AddModelError(string.Empty, "No patient profiles available in system.");
-                    await ReloadDropdownsAsync(model);
-                    return View(model);
-                }
-                patientId = firstPatient.Id;
+                ModelState.AddModelError("PatientId", "Please select a patient for this appointment.");
             }
 
-            // Parse time slot: Expected format "HH:mm-HH:mm" e.g. "09:00-09:30"
-            if (string.IsNullOrWhiteSpace(model.SelectedTimeSlot) || !model.SelectedTimeSlot.Contains('-'))
+            if (!ModelState.IsValid)
             {
-                ModelState.AddModelError("SelectedTimeSlot", "Please select a valid consultation time slot.");
                 await ReloadDropdownsAsync(model);
                 return View(model);
             }
 
-            var parts = model.SelectedTimeSlot.Split('-');
-            if (!TimeSpan.TryParse(parts[0], out var startTime) || !TimeSpan.TryParse(parts[1], out var endTime))
+            // Parse time slot: Expected format "HH:mm-HH:mm" e.g. "09:00-09:30"
+            var parts = (model.SelectedTimeSlot ?? string.Empty).Split('-', StringSplitOptions.TrimEntries);
+            if (parts.Length != 2 || !TimeSpan.TryParse(parts[0], out var startTime) || !TimeSpan.TryParse(parts[1], out var endTime) || endTime <= startTime)
             {
-                ModelState.AddModelError("SelectedTimeSlot", "Invalid time slot format.");
+                ModelState.AddModelError("SelectedTimeSlot", "Please select a valid consultation time slot.");
                 await ReloadDropdownsAsync(model);
                 return View(model);
             }
@@ -195,8 +205,8 @@ namespace CarePulse.Controllers
                 StartTime = startTime,
                 EndTime = endTime,
                 Status = AppointmentStatus.Confirmed,
-                ChiefComplaint = model.ChiefComplaint,
-                PatientNotes = model.PatientNotes,
+                ChiefComplaint = model.ChiefComplaint.Trim(),
+                PatientNotes = model.PatientNotes?.Trim(),
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -242,11 +252,64 @@ namespace CarePulse.Controllers
             {
                 Appointment = appointment,
                 CanCancel = appointment.Status == AppointmentStatus.Confirmed || appointment.Status == AppointmentStatus.Pending,
-                CanConsult = (User.IsInRole("Doctor") || User.IsInRole("Admin")) && appointment.Status != AppointmentStatus.Cancelled,
+                CanConsult = (User.IsInRole("Doctor") || User.IsInRole("Admin")) &&
+                             (appointment.Status == AppointmentStatus.Confirmed ||
+                              appointment.Status == AppointmentStatus.Pending ||
+                              appointment.Status == AppointmentStatus.InConsultation),
                 HasPrescription = appointment.Consultation?.Prescription != null
             };
 
             return View(viewModel);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [Authorize(Roles = "Doctor,Admin")]
+        public async Task<IActionResult> UpdateStatus(int id, AppointmentStatus newStatus)
+        {
+            var appointment = await _context.Appointments
+                .Include(a => a.Doctor).ThenInclude(d => d!.User)
+                .Include(a => a.Patient).ThenInclude(p => p!.User)
+                .FirstOrDefaultAsync(a => a.Id == id);
+
+            if (appointment == null) return NotFound();
+
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return Challenge();
+
+            if (User.IsInRole("Doctor") && appointment.Doctor?.UserId != user.Id && !User.IsInRole("Admin"))
+            {
+                return Forbid();
+            }
+
+            if (appointment.Status == AppointmentStatus.Completed || appointment.Status == AppointmentStatus.Cancelled)
+            {
+                TempData["ErrorMessage"] = $"Cannot change status from '{appointment.Status}'.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            if (newStatus != AppointmentStatus.Confirmed &&
+                newStatus != AppointmentStatus.InConsultation &&
+                newStatus != AppointmentStatus.NoShow)
+            {
+                TempData["ErrorMessage"] = "Invalid status transition requested.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            var oldStatus = appointment.Status;
+            if (oldStatus == newStatus)
+            {
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            appointment.Status = newStatus;
+            appointment.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            await _notificationService.NotifyAppointmentStatusChangedAsync(appointment, oldStatus, newStatus);
+
+            TempData["SuccessMessage"] = $"Appointment {appointment.AppointmentNumber} status updated to {newStatus}.";
+            return RedirectToAction(nameof(Details), new { id });
         }
 
         [HttpPost]
@@ -273,15 +336,17 @@ namespace CarePulse.Controllers
                 return Forbid();
             }
 
-            if (appointment.Status == AppointmentStatus.Completed)
+            if (appointment.Status == AppointmentStatus.Completed ||
+                appointment.Status == AppointmentStatus.Cancelled ||
+                appointment.Status == AppointmentStatus.NoShow)
             {
-                TempData["ErrorMessage"] = "Cannot cancel an appointment that has already been completed.";
+                TempData["ErrorMessage"] = $"Cannot cancel an appointment with status '{appointment.Status}'.";
                 return RedirectToAction(nameof(Details), new { id });
             }
 
             appointment.Status = AppointmentStatus.Cancelled;
             appointment.CancelledAt = DateTime.UtcNow;
-            appointment.CancellationReason = string.IsNullOrWhiteSpace(reason) ? "Cancelled by user" : reason;
+            appointment.CancellationReason = string.IsNullOrWhiteSpace(reason) ? "Cancelled by user" : reason.Trim();
             appointment.UpdatedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
@@ -304,6 +369,14 @@ namespace CarePulse.Controllers
                 .Include(d => d.Department)
                 .Where(d => d.IsAvailable)
                 .ToListAsync();
+
+            if (!User.IsInRole("Patient"))
+            {
+                model.Patients = await _context.PatientProfiles
+                    .Include(p => p.User)
+                    .OrderBy(p => p.User != null ? p.User.FullName : "")
+                    .ToListAsync();
+            }
 
             if (model.DoctorId > 0)
             {

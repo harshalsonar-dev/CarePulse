@@ -1,10 +1,13 @@
+using System.Security.Claims;
 using CarePulse.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace CarePulse.Controllers.Api
 {
     [ApiController]
+    [Authorize(Roles = "Doctor,Admin,Patient")]
     [Route("api/v1/ehr")]
     [Produces("application/json")]
     public class EhrApiController : ControllerBase
@@ -26,6 +29,18 @@ namespace CarePulse.Controllers.Api
                 .FirstOrDefaultAsync(p => p.Id == patientId);
 
             if (patient == null) return NotFound(new { message = "Patient record not found." });
+
+            if (User?.Identity?.IsAuthenticated == true &&
+                User.IsInRole("Patient") &&
+                !User.IsInRole("Doctor") &&
+                !User.IsInRole("Admin"))
+            {
+                var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (patient.UserId != currentUserId)
+                {
+                    return Forbid();
+                }
+            }
 
             return Ok(new
             {

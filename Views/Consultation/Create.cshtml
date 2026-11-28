@@ -69,6 +69,10 @@
                             <input asp-for="SpO2Percentage" class="form-control form-control-sm" type="number" placeholder="99" />
                         </div>
                         <div class="col-md-3 col-6">
+                            <label asp-for="RespiratoryRate" class="form-label small fw-semibold">Resp. Rate (/min)</label>
+                            <input asp-for="RespiratoryRate" class="form-control form-control-sm" type="number" placeholder="16" />
+                        </div>
+                        <div class="col-md-3 col-6">
                             <label asp-for="WeightKg" class="form-label small fw-semibold">Weight (kg)</label>
                             <input asp-for="WeightKg" class="form-control form-control-sm" step="0.1" placeholder="70.5" />
                         </div>
@@ -76,9 +80,9 @@
                             <label asp-for="HeightCm" class="form-label small fw-semibold">Height (cm)</label>
                             <input asp-for="HeightCm" class="form-control form-control-sm" step="0.5" placeholder="175" />
                         </div>
-                        <div class="col-md-6 col-12">
-                            <label asp-for="PhysicalExamination" class="form-label small fw-semibold">Physical Examination Findings</label>
-                            <input asp-for="PhysicalExamination" class="form-control form-control-sm" placeholder="e.g. Chest clear, abdomen soft, no edema" />
+                        <div class="col-md-3 col-12">
+                            <label asp-for="PhysicalExamination" class="form-label small fw-semibold">Physical Examination</label>
+                            <input asp-for="PhysicalExamination" class="form-control form-control-sm" placeholder="e.g. Chest clear, no edema" />
                         </div>
                     </div>
 
@@ -118,38 +122,60 @@
                         <table class="table table-bordered table-sm align-middle" id="medicinesTable">
                             <thead class="table-light small">
                                 <tr>
-                                    <th style="width: 28%;">Medicine / Formulation</th>
-                                    <th style="width: 15%;">Dosage</th>
-                                    <th style="width: 20%;">Frequency</th>
-                                    <th style="width: 12%;">Duration</th>
-                                    <th style="width: 15%;">Instructions / Route</th>
-                                    <th style="width: 10%;" class="text-center">Action</th>
+                                    <th style="width: 24%;">Medicine / Formulation</th>
+                                    <th style="width: 12%;">Dosage</th>
+                                    <th style="width: 18%;">Frequency</th>
+                                    <th style="width: 11%;">Duration</th>
+                                    <th style="width: 12%;">Route</th>
+                                    <th style="width: 16%;">Special Instructions</th>
+                                    <th style="width: 7%;" class="text-center">Action</th>
                                 </tr>
                             </thead>
                             <tbody id="medicinesBody">
+                                @{
+                                    var frequencyOptions = new[]
+                                    {
+                                        "1-0-1 (Twice Daily After Food)",
+                                        "1-0-0 (Morning After Food)",
+                                        "0-0-1 (Night At Bedtime)",
+                                        "1-1-1 (Thrice Daily)",
+                                        "SOS (As Needed)"
+                                    };
+                                    var routeOptions = new[]
+                                    {
+                                        "Oral", "Topical", "IV", "IM", "Sublingual", "Inhalation", "Nasal", "Ophthalmic", "Otic"
+                                    };
+                                }
                                 @for (int i = 0; i < Model.Medicines.Count; i++)
                                 {
                                     <tr>
                                         <td>
-                                            <input name="Medicines[@i].MedicineName" value="@Model.Medicines[i].MedicineName" class="form-control form-control-sm" placeholder="e.g. Amoxicillin 625mg" required />
+                                            <input name="Medicines[@i].MedicineName" data-field="MedicineName" value="@Model.Medicines[i].MedicineName" class="form-control form-control-sm" placeholder="e.g. Amoxicillin 625mg" />
                                         </td>
                                         <td>
-                                            <input name="Medicines[@i].Dosage" value="@Model.Medicines[i].Dosage" class="form-control form-control-sm" placeholder="e.g. 500 mg" />
+                                            <input name="Medicines[@i].Dosage" data-field="Dosage" value="@Model.Medicines[i].Dosage" class="form-control form-control-sm" placeholder="e.g. 500 mg" />
                                         </td>
                                         <td>
-                                            <select name="Medicines[@i].Frequency" class="form-select form-select-sm">
-                                                <option value="1-0-1 (Twice Daily After Food)">1-0-1 (Twice Daily After Food)</option>
-                                                <option value="1-0-0 (Morning After Food)">1-0-0 (Morning After Food)</option>
-                                                <option value="0-0-1 (Night At Bedtime)">0-0-1 (Night At Bedtime)</option>
-                                                <option value="1-1-1 (Thrice Daily)">1-1-1 (Thrice Daily)</option>
-                                                <option value="SOS (As Needed)">SOS (As Needed)</option>
+                                            <select name="Medicines[@i].Frequency" data-field="Frequency" class="form-select form-select-sm">
+                                                @foreach (var freq in frequencyOptions)
+                                                {
+                                                    <option value="@freq" selected="@(Model.Medicines[i].Frequency == freq ? "selected" : null)">@freq</option>
+                                                }
                                             </select>
                                         </td>
                                         <td>
-                                            <input name="Medicines[@i].Duration" value="@Model.Medicines[i].Duration" class="form-control form-control-sm" placeholder="5 Days" />
+                                            <input name="Medicines[@i].Duration" data-field="Duration" value="@Model.Medicines[i].Duration" class="form-control form-control-sm" placeholder="5 Days" />
                                         </td>
                                         <td>
-                                            <input name="Medicines[@i].SpecialInstructions" value="@Model.Medicines[i].SpecialInstructions" class="form-control form-control-sm" placeholder="Oral, with water" />
+                                            <select name="Medicines[@i].Route" data-field="Route" class="form-select form-select-sm">
+                                                @foreach (var rt in routeOptions)
+                                                {
+                                                    <option value="@rt" selected="@(Model.Medicines[i].Route == rt ? "selected" : null)">@rt</option>
+                                                }
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <input name="Medicines[@i].SpecialInstructions" data-field="SpecialInstructions" value="@Model.Medicines[i].SpecialInstructions" class="form-control form-control-sm" placeholder="Take with water" />
                                         </td>
                                         <td class="text-center">
                                             <button type="button" class="btn btn-outline-danger btn-sm remove-row-btn" title="Remove medication">
@@ -189,22 +215,31 @@
 </div>
 
 @section Scripts {
+    <partial name="_ValidationScriptsPartial" />
     <script>
-        let medicineIndex = @Model.Medicines.Count;
+        function reindexMedicines() {
+            const rows = document.querySelectorAll('#medicinesBody tr');
+            rows.forEach((row, idx) => {
+                row.querySelectorAll('[data-field]').forEach(el => {
+                    el.name = `Medicines[${idx}].${el.dataset.field}`;
+                });
+            });
+        }
 
         document.getElementById('addMedicineBtn').addEventListener('click', () => {
             const tbody = document.getElementById('medicinesBody');
+            const idx = tbody.children.length;
             const row = document.createElement('tr');
 
             row.innerHTML = `
                 <td>
-                    <input name="Medicines[${medicineIndex}].MedicineName" class="form-control form-control-sm" placeholder="e.g. Paracetamol 650mg" required />
+                    <input name="Medicines[${idx}].MedicineName" data-field="MedicineName" class="form-control form-control-sm" placeholder="e.g. Paracetamol 650mg" />
                 </td>
                 <td>
-                    <input name="Medicines[${medicineIndex}].Dosage" class="form-control form-control-sm" value="500 mg" placeholder="500 mg" />
+                    <input name="Medicines[${idx}].Dosage" data-field="Dosage" class="form-control form-control-sm" value="500 mg" placeholder="500 mg" />
                 </td>
                 <td>
-                    <select name="Medicines[${medicineIndex}].Frequency" class="form-select form-select-sm">
+                    <select name="Medicines[${idx}].Frequency" data-field="Frequency" class="form-select form-select-sm">
                         <option value="1-0-1 (Twice Daily After Food)">1-0-1 (Twice Daily After Food)</option>
                         <option value="1-0-0 (Morning After Food)">1-0-0 (Morning After Food)</option>
                         <option value="0-0-1 (Night At Bedtime)">0-0-1 (Night At Bedtime)</option>
@@ -213,10 +248,23 @@
                     </select>
                 </td>
                 <td>
-                    <input name="Medicines[${medicineIndex}].Duration" class="form-control form-control-sm" value="5 Days" placeholder="5 Days" />
+                    <input name="Medicines[${idx}].Duration" data-field="Duration" class="form-control form-control-sm" value="5 Days" placeholder="5 Days" />
                 </td>
                 <td>
-                    <input name="Medicines[${medicineIndex}].SpecialInstructions" class="form-control form-control-sm" placeholder="Oral, with water" />
+                    <select name="Medicines[${idx}].Route" data-field="Route" class="form-select form-select-sm">
+                        <option value="Oral">Oral</option>
+                        <option value="Topical">Topical</option>
+                        <option value="IV">IV</option>
+                        <option value="IM">IM</option>
+                        <option value="Sublingual">Sublingual</option>
+                        <option value="Inhalation">Inhalation</option>
+                        <option value="Nasal">Nasal</option>
+                        <option value="Ophthalmic">Ophthalmic</option>
+                        <option value="Otic">Otic</option>
+                    </select>
+                </td>
+                <td>
+                    <input name="Medicines[${idx}].SpecialInstructions" data-field="SpecialInstructions" class="form-control form-control-sm" placeholder="Take with water" />
                 </td>
                 <td class="text-center">
                     <button type="button" class="btn btn-outline-danger btn-sm remove-row-btn" title="Remove medication">
@@ -226,24 +274,19 @@
             `;
 
             tbody.appendChild(row);
-            medicineIndex++;
             attachRemoveHandlers();
         });
 
         function attachRemoveHandlers() {
             document.querySelectorAll('.remove-row-btn').forEach(btn => {
                 btn.onclick = function() {
-                    const tr = this.closest('tr');
-                    const tbody = document.getElementById('medicinesBody');
-                    if (tbody.children.length > 1) {
-                        tr.remove();
-                    } else {
-                        alert('At least one medication line is recommended (or clear medicine name).');
-                    }
+                    this.closest('tr').remove();
+                    reindexMedicines();
                 };
             });
         }
 
+        document.getElementById('consultationForm').addEventListener('submit', reindexMedicines);
         attachRemoveHandlers();
     </script>
 }

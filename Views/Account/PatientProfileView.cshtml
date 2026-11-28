@@ -46,7 +46,16 @@
                     </div>
                     <div class="col-md-6">
                         <label class="text-muted small fw-semibold">Emergency Contact</label>
-                        <p class="fw-medium mb-0">@Model.EmergencyContactName (@Model.EmergencyContactPhone)</p>
+                        <p class="fw-medium mb-0">
+                            @if (!string.IsNullOrWhiteSpace(Model.EmergencyContactName) || !string.IsNullOrWhiteSpace(Model.EmergencyContactPhone))
+                            {
+                                @($"{Model.EmergencyContactName ?? "N/A"} ({Model.EmergencyContactPhone ?? "No phone"})")
+                            }
+                            else
+                            {
+                                <span class="text-muted">Not provided</span>
+                            }
+                        </p>
                     </div>
                     <div class="col-md-6">
                         <label class="text-muted small fw-semibold">Insurance Policy</label>

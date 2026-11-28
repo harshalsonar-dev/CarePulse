@@ -41,17 +41,19 @@ namespace CarePulse.Services
                 return slots;
             }
 
+            var targetDateEnd = targetDate.AddDays(1);
+
             // Fetch existing non-cancelled appointments for this doctor on targetDate
             var bookedAppointments = await _context.Appointments
-                .Where(a => a.DoctorId == doctorId 
-                            && a.AppointmentDate.Date == targetDate 
+                .Where(a => a.DoctorId == doctorId
+                            && a.AppointmentDate >= targetDate
+                            && a.AppointmentDate < targetDateEnd
                             && a.Status != AppointmentStatus.Cancelled)
                 .Select(a => new { a.StartTime, a.EndTime })
                 .ToListAsync();
 
             var slotDuration = TimeSpan.FromMinutes(doctor.SlotDurationMinutes > 0 ? doctor.SlotDurationMinutes : 30);
             var currentSlotStart = doctor.DailyStartTime;
-            var nowTime = DateTime.UtcNow; // Or local clinic time
 
             while (currentSlotStart + slotDuration <= doctor.DailyEndTime)
             {
@@ -63,12 +65,9 @@ namespace CarePulse.Services
                     (currentSlotStart < b.EndTime) && (currentSlotEnd > b.StartTime)
                 );
 
-                // Check if slot is already in the past if date is today
-                bool isPast = false;
-                if (targetDate == DateTime.Today && currentSlotStart < DateTime.Now.TimeOfDay)
-                {
-                    isPast = true;
-                }
+                // Check if slot is already in the past
+                bool isPast = targetDate < DateTime.Today ||
+                              (targetDate == DateTime.Today && currentSlotStart < DateTime.Now.TimeOfDay);
 
                 bool isAvailable = !isBooked && !isPast;
                 string? reason = isBooked ? "Reserved / Booked" : (isPast ? "Time slot has passed" : null);
@@ -97,6 +96,16 @@ namespace CarePulse.Services
             int? excludeAppointmentId = null)
         {
             var targetDate = date.Date;
+            var targetDateEnd = targetDate.AddDays(1);
+
+            if (endTime <= startTime)
+            {
+                return new ConflictCheckResult
+                {
+                    HasConflict = true,
+                    ConflictReason = "Appointment end time must be after start time."
+                };
+            }
 
             // 1. Check if date is in the past
             if (targetDate < DateTime.Today)
@@ -153,7 +162,8 @@ namespace CarePulse.Services
             // 3. Conflict: Doctor double booking
             var doctorConflict = await _context.Appointments
                 .AnyAsync(a => a.DoctorId == doctorId
-                               && a.AppointmentDate.Date == targetDate
+                               && a.AppointmentDate >= targetDate
+                               && a.AppointmentDate < targetDateEnd
                                && a.Status != AppointmentStatus.Cancelled
                                && (excludeAppointmentId == null || a.Id != excludeAppointmentId.Value)
                                && (startTime < a.EndTime && endTime > a.StartTime));
@@ -170,7 +180,8 @@ namespace CarePulse.Services
             // 4. Conflict: Patient overlapping booking across ANY doctor
             var patientConflict = await _context.Appointments
                 .AnyAsync(a => a.PatientId == patientId
-                               && a.AppointmentDate.Date == targetDate
+                               && a.AppointmentDate >= targetDate
+                               && a.AppointmentDate < targetDateEnd
                                && a.Status != AppointmentStatus.Cancelled
                                && (excludeAppointmentId == null || a.Id != excludeAppointmentId.Value)
                                && (startTime < a.EndTime && endTime > a.StartTime));
@@ -190,10 +201,18 @@ namespace CarePulse.Services
         public async Task<string> GenerateAppointmentNumberAsync()
         {
             var todayStr = DateTime.UtcNow.ToString("yyyyMMdd");
-            var countToday = await _context.Appointments
-                .CountAsync(a => a.AppointmentDate.Date == DateTime.UtcNow.Date);
+            var prefix = $"CP-{todayStr}-";
+            var existingNumbers = await _context.Appointments
+                .Where(a => a.AppointmentNumber.StartsWith(prefix))
+                .Select(a => a.AppointmentNumber)
+                .ToListAsync();
 
-            return $"CP-{todayStr}-{(countToday + 1):D3}";
+            int maxSequence = existingNumbers
+                .Select(num => int.TryParse(num.Substring(prefix.Length), out var seq) ? seq : 0)
+                .DefaultIfEmpty(0)
+                .Max();
+
+            return $"{prefix}{(maxSequence + 1):D3}";
         }
     }
 }

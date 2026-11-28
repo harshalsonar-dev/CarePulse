@@ -485,5 +485,61 @@ namespace CarePulse.Tests
             var num2 = await service.GenerateAppointmentNumberAsync();
             Assert.Equal($"CP-{todayStr}-002", num2);
         }
+
+        [Fact]
+        public async Task GetAvailableSlots_PastDate_MarksAllSlotsAsUnavailable()
+        {
+            using var context = CreateInMemoryDbContext();
+            var (doctor, _) = await SeedBasicDoctorAndPatientAsync(context);
+            var service = new SchedulingService(context, NullLogger<SchedulingService>.Instance);
+
+            var pastDate = DateTime.Today.AddDays(-2);
+            var slots = await service.GetAvailableSlotsAsync(doctor.Id, pastDate);
+
+            Assert.NotEmpty(slots);
+            Assert.All(slots, s => Assert.False(s.IsAvailable));
+        }
+
+        [Fact]
+        public async Task ValidateBookingConflict_EndTimeBeforeOrEqualStartTime_ReturnsConflict()
+        {
+            using var context = CreateInMemoryDbContext();
+            var (doctor, patient) = await SeedBasicDoctorAndPatientAsync(context);
+            var service = new SchedulingService(context, NullLogger<SchedulingService>.Instance);
+
+            var targetDate = DateTime.Today.AddDays(2);
+            var reversed = await service.ValidateBookingConflictAsync(
+                doctor.Id, patient.Id, targetDate, new TimeSpan(11, 0, 0), new TimeSpan(10, 0, 0));
+            Assert.True(reversed.HasConflict);
+
+            var zeroLength = await service.ValidateBookingConflictAsync(
+                doctor.Id, patient.Id, targetDate, new TimeSpan(11, 0, 0), new TimeSpan(11, 0, 0));
+            Assert.True(zeroLength.HasConflict);
+        }
+
+        [Fact]
+        public async Task GenerateAppointmentNumber_FutureDateBookings_NeverCollide()
+        {
+            using var context = CreateInMemoryDbContext();
+            var service = new SchedulingService(context, NullLogger<SchedulingService>.Instance);
+
+            var todayStr = DateTime.UtcNow.ToString("yyyyMMdd");
+            var num1 = await service.GenerateAppointmentNumberAsync();
+            Assert.Equal($"CP-{todayStr}-001", num1);
+
+            // Book for 3 days in the future (NOT today)
+            context.Appointments.Add(new Appointment
+            {
+                AppointmentNumber = num1,
+                DoctorId = 1,
+                PatientId = 1,
+                AppointmentDate = DateTime.Today.AddDays(3),
+                ChiefComplaint = "Future visit 1"
+            });
+            await context.SaveChangesAsync();
+
+            var num2 = await service.GenerateAppointmentNumberAsync();
+            Assert.Equal($"CP-{todayStr}-002", num2);
+        }
     }
 }

@@ -58,7 +58,14 @@
                         <small class="text-uppercase text-muted fw-bold d-block mb-1">Patient Details</small>
                         <h5 class="fw-bold text-dark mb-0">@(patient?.User?.FullName ?? "Patient Name")</h5>
                         <div class="small text-secondary">
-                            Gender: @(patient?.User?.Gender?.ToString() ?? "N/A") | 
+                            Gender: @(patient?.User?.Gender?.ToString() ?? "N/A") |
+                            @if (patient?.User?.DateOfBirth != null)
+                            {
+                                var dob = patient.User.DateOfBirth.Value;
+                                var age = DateTime.Today.Year - dob.Year;
+                                if (dob.Date > DateTime.Today.AddYears(-age)) age--;
+                                <span>Age: @Math.Max(0, age) yrs | </span>
+                            }
                             Blood: <strong class="text-danger">@patient?.BloodGroup</strong>
                         </div>
                         @if (!string.IsNullOrEmpty(patient?.Allergies))
@@ -164,7 +171,7 @@
                                             <td>@item.Dosage</td>
                                             <td><span class="badge bg-light text-dark border">@item.Frequency</span></td>
                                             <td>@item.Duration</td>
-                                            <td>@item.Route - @item.SpecialInstructions</td>
+                                            <td>@(string.IsNullOrWhiteSpace(item.SpecialInstructions) ? item.Route : $"{item.Route} - {item.SpecialInstructions}")</td>
                                         </tr>
                                         itemIdx++;
                                     }

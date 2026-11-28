@@ -2,6 +2,8 @@
 @{
     ViewData["Title"] = "Smart Clinical Scheduling";
     var doctors = Model.Doctors ?? new List<DoctorProfile>();
+    var patients = Model.Patients ?? new List<PatientProfile>();
+    var isPatientUser = User.IsInRole("Patient");
 }
 
 <div class="container py-4">
@@ -21,6 +23,25 @@
                 <form asp-action="Book" method="post" id="bookingForm">
                     @Html.AntiForgeryToken()
                     <div asp-validation-summary="ModelOnly" class="alert alert-danger shadow-sm small mb-4" role="alert"></div>
+
+                    @if (!isPatientUser)
+                    {
+                        <div class="mb-4">
+                            <label asp-for="PatientId" class="form-label fw-bold">
+                                <span class="badge bg-primary rounded-circle me-1">0</span> Select Patient
+                            </label>
+                            <select asp-for="PatientId" class="form-select form-select-lg" required>
+                                <option value="">-- Choose Registered Patient --</option>
+                                @foreach (var pat in patients)
+                                {
+                                    <option value="@pat.Id" selected="@(Model.PatientId == pat.Id ? "selected" : null)">
+                                        @(pat.User?.FullName ?? "Patient") (@pat.User?.Email) &ndash; Blood: @pat.BloodGroup
+                                    </option>
+                                }
+                            </select>
+                            <span asp-validation-for="PatientId" class="text-danger small"></span>
+                        </div>
+                    }
 
                     <!-- Step 1: Select Attending Physician -->
                     <div class="mb-4">
@@ -124,7 +145,9 @@
 </div>
 
 @section Scripts {
+    <partial name="_ValidationScriptsPartial" />
     <script>
+        const bookingForm = document.getElementById('bookingForm');
         const doctorSelect = document.getElementById('doctorSelect');
         const datePicker = document.getElementById('datePicker');
         const slotsContainer = document.getElementById('slotsContainer');
@@ -232,6 +255,15 @@
         });
 
         datePicker.addEventListener('change', fetchAvailableSlots);
+
+        bookingForm.addEventListener('submit', (e) => {
+            if (!selectedTimeSlotInput.value) {
+                e.preventDefault();
+                slotStatusBadge.textContent = 'Please select a time slot';
+                slotStatusBadge.className = 'badge bg-danger text-white small';
+                slotsContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        });
 
         // Initial trigger
         updateDoctorInfo();

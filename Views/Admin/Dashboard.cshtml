@@ -52,6 +52,7 @@
                     <div>
                         <small class="text-muted text-uppercase fw-semibold">Total Appointments</small>
                         <h3 class="fw-bold text-info mb-0">@Model.TotalAppointments</h3>
+                        <small class="text-muted">@Model.TodayAppointmentsCount scheduled today</small>
                     </div>
                     <div class="bg-info-subtle text-info rounded-circle p-3 fs-3">
                         <i class="bi bi-calendar-check"></i>
@@ -78,7 +79,7 @@
     <div class="card cp-card border-0 mb-4">
         <div class="cp-card-header d-flex justify-content-between align-items-center">
             <h5 class="fw-bold mb-0 text-primary">Doctor Management & Real-Time Availability</h5>
-            <span class="badge bg-light text-secondary border">@Model.Doctors.Count Active Practitioners</span>
+            <span class="badge bg-light text-secondary border">@Model.Doctors.Count(d => d.IsAvailable) Available / @Model.Doctors.Count Total</span>
         </div>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">

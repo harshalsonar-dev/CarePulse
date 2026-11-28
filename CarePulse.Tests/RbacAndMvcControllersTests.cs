@@ -397,5 +397,232 @@ namespace CarePulse.Tests
             var result = await controller.Patient(999);
             Assert.IsType<NotFoundResult>(result);
         }
+
+        [Fact]
+        public async Task ConsultationController_Create_ForeignDoctor_ReturnsForbid()
+        {
+            using var context = CreateInMemoryDbContext();
+
+            var docUser1 = new ApplicationUser { Id = "doc-1", FullName = "Dr. Assigned", UserName = "d1" };
+            var docUser2 = new ApplicationUser { Id = "doc-2", FullName = "Dr. Intruder", UserName = "d2" };
+            var patUser = new ApplicationUser { Id = "pat-1", FullName = "Patient", UserName = "p1" };
+            context.Users.AddRange(docUser1, docUser2, patUser);
+            await context.SaveChangesAsync();
+
+            var appt = await SeedCompleteAppointmentAsync(context, patUser.Id, docUser1.Id);
+
+            var mockUserManager = CreateMockUserManager(docUser2, "Doctor");
+            var controller = new ConsultationController(
+                context,
+                mockUserManager.Object,
+                Mock.Of<IPrescriptionPdfService>(),
+                Mock.Of<INotificationService>(),
+                NullLogger<ConsultationController>.Instance)
+            {
+                ControllerContext = CreateControllerContext(docUser2.Id, docUser2.UserName, "Doctor"),
+                TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>())
+            };
+
+            var getResult = await controller.Create(appt.Id);
+            Assert.IsType<ForbidResult>(getResult);
+
+            var postResult = await controller.Create(new CreateConsultationViewModel
+            {
+                AppointmentId = appt.Id,
+                ChiefComplaint = "Headache",
+                Diagnosis = "Migraine"
+            });
+            Assert.IsType<ForbidResult>(postResult);
+        }
+
+        [Fact]
+        public async Task ConsultationController_Create_CancelledAppointment_RedirectsWithError()
+        {
+            using var context = CreateInMemoryDbContext();
+
+            var docUser = new ApplicationUser { Id = "doc-1", FullName = "Dr. House", UserName = "dh" };
+            var patUser = new ApplicationUser { Id = "pat-1", FullName = "Patient", UserName = "p1" };
+            context.Users.AddRange(docUser, patUser);
+            await context.SaveChangesAsync();
+
+            var appt = await SeedCompleteAppointmentAsync(context, patUser.Id, docUser.Id);
+            appt.Status = AppointmentStatus.Cancelled;
+            await context.SaveChangesAsync();
+
+            var mockUserManager = CreateMockUserManager(docUser, "Doctor");
+            var controller = new ConsultationController(
+                context,
+                mockUserManager.Object,
+                Mock.Of<IPrescriptionPdfService>(),
+                Mock.Of<INotificationService>(),
+                NullLogger<ConsultationController>.Instance)
+            {
+                ControllerContext = CreateControllerContext(docUser.Id, docUser.UserName, "Doctor"),
+                TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>())
+            };
+
+            var result = await controller.Create(appt.Id);
+            var redirect = Assert.IsType<RedirectToActionResult>(result);
+            Assert.Equal("Details", redirect.ActionName);
+            Assert.Equal("Appointments", redirect.ControllerName);
+            Assert.NotNull(controller.TempData["ErrorMessage"]);
+        }
+
+        [Fact]
+        public async Task AppointmentsController_UpdateStatus_ValidTransition_UpdatesStatusAndNotifies()
+        {
+            using var context = CreateInMemoryDbContext();
+
+            var docUser = new ApplicationUser { Id = "doc-1", FullName = "Dr. House", UserName = "dh" };
+            var patUser = new ApplicationUser { Id = "pat-1", FullName = "Patient", UserName = "p1" };
+            context.Users.AddRange(docUser, patUser);
+            await context.SaveChangesAsync();
+
+            var appt = await SeedCompleteAppointmentAsync(context, patUser.Id, docUser.Id);
+
+            var mockUserManager = CreateMockUserManager(docUser, "Doctor");
+            var schedService = new SchedulingService(context, NullLogger<SchedulingService>.Instance);
+            var mockNotif = new Mock<INotificationService>();
+
+            var controller = new AppointmentsController(
+                context, mockUserManager.Object, schedService, mockNotif.Object, NullLogger<AppointmentsController>.Instance)
+            {
+                ControllerContext = CreateControllerContext(docUser.Id, docUser.UserName, "Doctor"),
+                TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>())
+            };
+
+            var result = await controller.UpdateStatus(appt.Id, AppointmentStatus.InConsultation);
+            var redirect = Assert.IsType<RedirectToActionResult>(result);
+            Assert.Equal("Details", redirect.ActionName);
+
+            var updated = await context.Appointments.FindAsync(appt.Id);
+            Assert.Equal(AppointmentStatus.InConsultation, updated!.Status);
+            mockNotif.Verify(n => n.NotifyAppointmentStatusChangedAsync(
+                It.IsAny<Appointment>(), AppointmentStatus.Confirmed, AppointmentStatus.InConsultation), Times.Once);
+        }
+
+        [Fact]
+        public async Task AppointmentsController_Book_InvalidModelState_ReturnsViewWithoutSaving()
+        {
+            using var context = CreateInMemoryDbContext();
+
+            var docUser = new ApplicationUser { Id = "doc-1", FullName = "Dr. House", UserName = "dh" };
+            var patUser = new ApplicationUser { Id = "pat-1", FullName = "Patient", UserName = "p1" };
+            context.Users.AddRange(docUser, patUser);
+            await context.SaveChangesAsync();
+
+            var appt = await SeedCompleteAppointmentAsync(context, patUser.Id, docUser.Id);
+            int initialCount = await context.Appointments.CountAsync();
+
+            var mockUserManager = CreateMockUserManager(patUser, "Patient");
+            var schedService = new SchedulingService(context, NullLogger<SchedulingService>.Instance);
+            var controller = new AppointmentsController(
+                context, mockUserManager.Object, schedService, Mock.Of<INotificationService>(), NullLogger<AppointmentsController>.Instance)
+            {
+                ControllerContext = CreateControllerContext(patUser.Id, patUser.UserName, "Patient"),
+                TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>())
+            };
+
+            controller.ModelState.AddModelError("ChiefComplaint", "Chief Complaint is required");
+
+            var result = await controller.Book(new BookAppointmentViewModel
+            {
+                DoctorId = appt.DoctorId,
+                AppointmentDate = DateTime.Today.AddDays(2),
+                SelectedTimeSlot = "10:00-10:30",
+                ChiefComplaint = ""
+            });
+
+            Assert.IsType<ViewResult>(result);
+            Assert.Equal(initialCount, await context.Appointments.CountAsync());
+        }
+
+        [Fact]
+        public async Task EhrController_UploadAttachment_DisallowedExtension_RejectsUpload()
+        {
+            using var context = CreateInMemoryDbContext();
+
+            var patUser = new ApplicationUser { Id = "pat-1", FullName = "Bruce Wayne", UserName = "bruce" };
+            context.Users.Add(patUser);
+            var patient = new PatientProfile { Id = 1, UserId = patUser.Id, BloodGroup = "O+" };
+            context.PatientProfiles.Add(patient);
+            await context.SaveChangesAsync();
+
+            var mockUserManager = CreateMockUserManager(patUser, "Patient");
+            var mockBlob = new Mock<IAzureBlobStorageService>();
+            var mockFile = new Mock<IFormFile>();
+            mockFile.Setup(f => f.FileName).Returns("malicious.html");
+            mockFile.Setup(f => f.Length).Returns(128);
+
+            var controller = new EhrController(context, mockUserManager.Object, mockBlob.Object, NullLogger<EhrController>.Instance)
+            {
+                ControllerContext = CreateControllerContext(patUser.Id, patUser.UserName, "Patient"),
+                TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>())
+            };
+
+            var result = await controller.UploadAttachment(new UploadAttachmentViewModel
+            {
+                PatientId = patient.Id,
+                Title = "Evil File",
+                RecordType = "Lab Report",
+                File = mockFile.Object
+            });
+
+            var redirect = Assert.IsType<RedirectToActionResult>(result);
+            Assert.Equal("MyRecord", redirect.ActionName);
+            Assert.NotNull(controller.TempData["ErrorMessage"]);
+            Assert.Empty(context.MedicalRecordAttachments);
+            mockBlob.Verify(b => b.UploadMedicalDocumentAsync(It.IsAny<Stream>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task EhrController_DeleteAttachment_AuthorizedAndUnauthorized_EnforcesRbac()
+        {
+            using var context = CreateInMemoryDbContext();
+
+            var patUser1 = new ApplicationUser { Id = "pat-1", FullName = "Bruce Wayne", UserName = "bruce" };
+            var patUser2 = new ApplicationUser { Id = "pat-2", FullName = "Clark Kent", UserName = "clark" };
+            context.Users.AddRange(patUser1, patUser2);
+            var patient1 = new PatientProfile { Id = 1, UserId = patUser1.Id, BloodGroup = "O+" };
+            context.PatientProfiles.Add(patient1);
+            var attachment = new MedicalRecordAttachment
+            {
+                Id = 10,
+                PatientId = patient1.Id,
+                Title = "Blood Panel",
+                RecordType = "Lab Report",
+                FileUrl = "/uploads/records/test.pdf",
+                BlobName = "test.pdf"
+            };
+            context.MedicalRecordAttachments.Add(attachment);
+            await context.SaveChangesAsync();
+
+            var mockBlob = new Mock<IAzureBlobStorageService>();
+            mockBlob.Setup(b => b.DeleteDocumentAsync("test.pdf")).ReturnsAsync(true);
+
+            // Foreign patient is forbidden
+            var foreignController = new EhrController(
+                context, CreateMockUserManager(patUser2, "Patient").Object, mockBlob.Object, NullLogger<EhrController>.Instance)
+            {
+                ControllerContext = CreateControllerContext(patUser2.Id, patUser2.UserName, "Patient"),
+                TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>())
+            };
+            var forbidResult = await foreignController.DeleteAttachment(10);
+            Assert.IsType<ForbidResult>(forbidResult);
+            Assert.Single(context.MedicalRecordAttachments);
+
+            // Owner patient deletes successfully
+            var ownerController = new EhrController(
+                context, CreateMockUserManager(patUser1, "Patient").Object, mockBlob.Object, NullLogger<EhrController>.Instance)
+            {
+                ControllerContext = CreateControllerContext(patUser1.Id, patUser1.UserName, "Patient"),
+                TempData = new TempDataDictionary(new DefaultHttpContext(), Mock.Of<ITempDataProvider>())
+            };
+            var okResult = await ownerController.DeleteAttachment(10);
+            var redirect = Assert.IsType<RedirectToActionResult>(okResult);
+            Assert.Equal("MyRecord", redirect.ActionName);
+            Assert.Empty(context.MedicalRecordAttachments);
+            mockBlob.Verify(b => b.DeleteDocumentAsync("test.pdf"), Times.Once);
+        }
     }
 }
